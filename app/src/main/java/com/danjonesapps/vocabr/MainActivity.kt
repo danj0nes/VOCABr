@@ -1,36 +1,38 @@
 package com.danjonesapps.vocabr
 
+import android.content.ContentValues
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.widget.Button
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import android.app.Activity
-import android.content.Intent
-import android.net.Uri
-import android.provider.OpenableColumns
-import android.widget.Button
-import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.card.MaterialCardView
 import java.io.File
 import java.io.FileOutputStream
-import java.io.InputStream
-import android.content.ContentValues
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import java.io.OutputStream
-
-private const val LISTS_FILE_NAME = "lists.txt"
+import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
-
-    private var fileName: String? = null
-
+    private lateinit var recyclerView: RecyclerView
+    private lateinit var adapter: ListAdapter
+    private lateinit var learnButtonText: TextView
+    private lateinit var learnButton: MaterialCardView
 
     // Launcher for file picker
     private val csvFilePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+        if (result.resultCode == RESULT_OK && result.data != null) {
             val uri: Uri? = result.data?.data
             uri?.let {
                 saveCsvToInternalStorage(it)
@@ -51,46 +53,127 @@ class MainActivity : AppCompatActivity() {
         }
 
         val loadButton = findViewById<Button>(R.id.load_button)
-        val learnButton = findViewById<Button>(R.id.learn_button)
+        val deleteButton = findViewById<Button>(R.id.delete_button)
         val exportButton = findViewById<Button>(R.id.export_button)
+        learnButton = findViewById(R.id.learn_button)
+        val settingsButton = findViewById<Button>(R.id.settings_button)
+        val switchButton = findViewById<MaterialCardView>(R.id.switch_button)
+        learnButtonText = findViewById(R.id.learn_btn_bottom_text)
 
-        fileName = readListName()
+        val allLists = AppSettings.settings.getAllLists()
+        val showTermFirst = AppSettings.settings.getShowTermFirst()
 
-        exportButton.setOnClickListener {
-            fileName?.let {
-                saveFileToDownloads(it)
-            } ?: Toast.makeText(this, "Load file first.", Toast.LENGTH_SHORT).show()
+        setLearnButton(showTermFirst)
+
+        if (allLists.any { it.cachedStats == null }) {
+            recalculateAllLists(this)
         }
 
+        adapter = ListAdapter(
+            this,
+            allLists,
+            showTermFirst
+        ) { updatedLists ->
+            AppSettings.settings.setLists(updatedLists)
+        }
+        // adapter.submitData(AppSettings.settings.getAllLists()) maybe needed
+
+        recyclerView = findViewById(R.id.list_recycler)
+        recyclerView.layoutManager = LinearLayoutManager(this)
+        recyclerView.adapter = adapter
+
         loadButton.setOnClickListener {
-            openCsvFilePicker()
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "text/*"
+            }
+            csvFilePicker.launch(intent)
+        }
+
+        deleteButton.setOnClickListener {
+            val selected = adapter.getSelectedList()
+
+            if (selected == null) {
+                Toast.makeText(
+                    this,
+                    "Load VOCAB first.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@setOnClickListener
+            }
+
+            saveFileToDownloads(selected.fileName)
+
+            val updatedLists =
+                AppSettings.settings
+                    .getAllLists()
+                    .filter {
+                        it.id != selected.id
+                    }.toMutableList()
+
+            AppSettings.settings.setLists(updatedLists)
+
+            adapter.submitData(updatedLists.toMutableList())
+        }
+
+        exportButton.setOnClickListener {
+            if (AppSettings.settings.hasLoadedLists()) {
+                saveFileToDownloads(fileName = AppSettings.settings.getFirstList().fileName)
+            }
+            else {
+                Toast.makeText(this, "Load VOCAB first.", Toast.LENGTH_SHORT).show()
+            }
         }
 
         learnButton.setOnClickListener {
-            fileName?.let { name ->
-                val intent = Intent(this, LearnActivity::class.java).apply {
-                    putExtra("fileName", name)
-                }
+            val selected = adapter.getSelectedList()
+
+            if (selected == null) {
+                Toast.makeText(
+                    this,
+                    "Load VOCAB first.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@setOnClickListener
+            }
+
+            if (selected.cachedStats?.filteredNumTerms == 0) {
+                Toast.makeText(
+                    this,
+                    "No VOCAB to test.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@setOnClickListener
+            }
+
+            val intent = Intent(this, LearnActivity::class.java)
+            startActivity(intent)
+        }
+
+        settingsButton.setOnClickListener {
+            if (AppSettings.settings.hasLoadedLists()) {
+                val intent = Intent(this, SettingsActivity::class.java)
                 startActivity(intent)
-            } ?: Toast.makeText(this, "Load file first.", Toast.LENGTH_SHORT).show()
+            }
+            else {
+                Toast.makeText(this, "Load VOCAB first.", Toast.LENGTH_SHORT).show()
+            }
         }
 
-    }
-
-    private fun openCsvFilePicker() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "text/*"
+        switchButton.setOnClickListener {
+            val showTermFirst = !AppSettings.settings.getShowTermFirst()
+            setLearnButton(showTermFirst)
+            AppSettings.settings.setShowTermFirst(showTermFirst)
+            adapter.setShowTermFirst(showTermFirst)
         }
-        csvFilePicker.launch(intent)
     }
 
-    private fun saveCsvToInternalStorage(uri: Uri) {
+    private fun saveCsvToInternalStorage(
+        uri: Uri
+    ) {
         try {
             val fileName = getFileNameFromUri(uri) ?: "imported.csv"
-            this.fileName = fileName
-            saveListName(fileName)
-            val inputStream: InputStream? = contentResolver.openInputStream(uri)
+            val inputStream = contentResolver.openInputStream(uri)
             val outputFile = File(filesDir, fileName)
 
             inputStream?.use { input ->
@@ -99,11 +182,28 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            Toast.makeText(this, "File Successfully Loaded.", Toast.LENGTH_LONG).show()
+            val newList = calculateNewList(outputFile, fileName)
+            val updatedLists = AppSettings.settings.getAllLists()
+            updatedLists.add(0, newList)
+            AppSettings.settings.setLists(updatedLists)
+
+            adapter.submitData(updatedLists)
+
+            Toast.makeText(
+                this,
+                "File Successfully Loaded.",
+                Toast.LENGTH_LONG
+            ).show()
 
         } catch (e: Exception) {
+
             e.printStackTrace()
-            Toast.makeText(this, "Failed to save file.", Toast.LENGTH_SHORT).show()
+
+            Toast.makeText(
+                this,
+                "Failed to save file.",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -124,6 +224,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         try {
+            val allLines = inputFile.readLines()
+            val header = allLines.firstOrNull() ?: ""
+            val dataLines = if (allLines.size > 1) allLines.drop(1) else emptyList()
+
+            val linesToSave: List<String> = if (!AppSettings.settings.getIsTopNSelected()) {
+                // Top N not selected → return all rows
+                allLines
+            } else {
+                // Top N selected → return header + top N rows
+                val n = minOf(AppSettings.settings.getCurrentTopN(), dataLines.size)
+                listOf(header) + dataLines.take(n)
+            }
+
             val mimeType = "text/csv"
             val outputStream: OutputStream?
             val resolver = contentResolver
@@ -143,10 +256,8 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 outputStream = resolver.openOutputStream(uri)
-                inputFile.inputStream().use { input ->
-                    outputStream?.use { out ->
-                        input.copyTo(out)
-                    }
+                outputStream?.bufferedWriter().use { writer ->
+                    linesToSave.forEach { writer?.write(it + "\n") }
                 }
 
                 values.clear()
@@ -156,7 +267,9 @@ class MainActivity : AppCompatActivity() {
             } else { //if legacy
                 val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 val outputFile = File(downloadsDir, fileName)
-                inputFile.copyTo(outputFile, overwrite = true)
+                outputFile.bufferedWriter().use { writer ->
+                    linesToSave.forEach { writer.write(it + "\n") }
+                }
             }
 
             Toast.makeText(this, "File saved to Downloads.", Toast.LENGTH_SHORT).show()
@@ -167,17 +280,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun saveListName(content: String) {
-        val file = File(filesDir, LISTS_FILE_NAME)
-        file.writeText(content)
-    }
-
-    private fun readListName(): String? {
-        val file = File(filesDir, LISTS_FILE_NAME)
-        return if (file.exists()) {
-            file.readText()
+    private fun setLearnButton(showTermFirst: Boolean) {
+        if (showTermFirst) {
+            learnButtonText.text = "Target → Native"
+            learnButton.setCardBackgroundColor(ContextCompat.getColor(this, R.color.term_white_def_high))
         } else {
-            null
+            learnButtonText.text = "Native → Target"
+            learnButton.setCardBackgroundColor(ContextCompat.getColor(this, R.color.def_white_term_high))
         }
     }
 }
