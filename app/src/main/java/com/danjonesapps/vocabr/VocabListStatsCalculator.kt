@@ -8,7 +8,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 import java.time.format.DateTimeFormatter
-import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.abs as abs
 
 const val minsInDay = 1440.0
@@ -20,8 +20,9 @@ val decayCoordY = (1.0 / (AppSettings.decayDefiningCoord.second * minsInDay)) * 
 val decayConstantA = ((decayCoordX * decayCoordY) * (multiFactor - 1)) / (multiFactor - decayCoordY)
 val decayConstantB = (decayCoordX * decayCoordY) / (multiFactor - decayCoordY)
 
-val targetArea = calcArea(decayCoordX, AppSettings.decayDefiningCoord.second / AppSettings.MASTERY_AGE)
-val probabilityConstant = (1.0 - AppSettings.TARGET_GAP_PROBABILITY) / (targetArea * AppSettings.TARGET_GAP_PROBABILITY)
+val dueArea = calcArea(decayCoordX, AppSettings.decayDefiningCoord.second / AppSettings.MASTERY_AGE)
+val probabilityConstant = (1.0 - AppSettings.TARGET_GAP_PROBABILITY) / (dueArea * AppSettings.TARGET_GAP_PROBABILITY)
+val gapPenaltyConstant = (1.0 - AppSettings.TARGET_GAP_PROBABILITY) / (dueArea * AppSettings.TARGET_GAP_PROBABILITY)
 
 fun calculateListStats(
     terms: List<TermData>,
@@ -233,6 +234,16 @@ fun calcProbability(frequency: Double, gap: Double): Double {
     return calcProbability(area)
 }
 
+fun calcGapPenalty(frequency: Double, gap: Double): Double {
+    if (gap == 0.0) return 1.0
+    val area = frequency * gap
+
+    // If term is not overdue then there is no penalty (1.0)
+    if (area <= dueArea) return 1.0
+
+    return 1.0 / (1.0 + gapPenaltyConstant * (area - dueArea))
+}
+
 fun calcBoost(targetLearntScore: Double?, curLearntScore: Double, learntScoreGain: Double): Double {
     if (targetLearntScore == null) {
         return AppSettings.MAX_BOOST
@@ -245,14 +256,13 @@ fun calcBoost(targetLearntScore: Double?, curLearntScore: Double, learntScoreGai
 
     val boostNeededToTarget = distanceFromTarget / learntScoreGain
 
-    return 1.0 + minOf(boostNeededToTarget, (AppSettings.MAX_BOOST - 1.0) * (distanceFromTarget / targetLearntScore))
+    return 1.0 + min(boostNeededToTarget, (AppSettings.MAX_BOOST - 1.0) * (distanceFromTarget / targetLearntScore))
 }
 
 fun calcScores(terms: MutableList<TermData>, uniqueIds: List<Int>?= null, showTermFirst: Boolean=false, predictedLearntScoreOnly: Boolean=true) {
-    fun calcLearntScores(learntScore: Double, targetLearntScore: Double?, probability: Double, gap: Double): Pair<Double, Double> {
-        val boost = calcBoost(targetLearntScore, learntScore, gap * probability)
-        val score = learntScore + gap * probability * boost
-        return Pair(score, score * probability)
+    fun calcLearntScores(learntScore: Double, targetLearntScore: Double?, gapPenalty: Double, gap: Double): Double {
+        val boost = calcBoost(targetLearntScore, learntScore, gap * gapPenalty)
+        return learntScore + gap * gapPenalty * boost
     }
 
     // Select rows to update
@@ -278,17 +288,19 @@ fun calcScores(terms: MutableList<TermData>, uniqueIds: List<Int>?= null, showTe
         val probability = calcProbability(frequency, gap)
         termData.setRememberingProbability(showTermFirst, probability)
 
-        val dueGap = targetArea / frequency
+        val dueGap = dueArea / frequency
         termData.setDueInstant(showTermFirst, gapToWhenDue(termData.dateLastTested(showTermFirst), dueGap))
 
-        val (learntScore, predictedLearntScore) = calcLearntScores(
+        val gapPenalty = calcGapPenalty(frequency, gap)
+
+        val learntScore = calcLearntScores(
             termData.learntScore(showTermFirst),
             termData.targetLearntScore(showTermFirst),
-            probability = probability,
-            gap = gap
+            gapPenalty,
+            gap
         )
 
-        termData.setPredictedLearntScore(showTermFirst, predictedLearntScore)
+        termData.setPredictedLearntScore(showTermFirst, learntScore * probability)
         if (!predictedLearntScoreOnly) {
             termData.setLearntScore(showTermFirst, learntScore)
         }
