@@ -43,10 +43,10 @@ data class TermData(
     private var termDateLastTested: Instant? = null,
     @CsvCustomBindByName(column = "DEF_DATE_LAST_TESTED", converter = InstantConverter::class)
     private var defDateLastTested: Instant? = null,
-    @CsvBindByName(column = "TERM_AVG_LEARNT_SCORE")
-    private var termAvgLearntScore: Double = 0.0,
-    @CsvBindByName(column = "DEF_AVG_LEARNT_SCORE")
-    private var defAvgLearntScore: Double = 0.0,
+    @CsvBindByName(column = "TERM_TARGET_LEARNT_SCORE")
+    private var termTargetLearntScore: Double? = null,
+    @CsvBindByName(column = "DEF_TARGET_LEARNT_SCORE")
+    private var defTargetLearntScore: Double? = null,
     @CsvBindByName(column = "EXAMPLE_1")
     var exampleOne: String? = null,
     @CsvBindByName(column = "EXAMPLE_2")
@@ -94,14 +94,14 @@ data class TermData(
         }
     }
 
-    fun avgLearntScore(termFirst: Boolean): Double =
-        if (termFirst) termAvgLearntScore else defAvgLearntScore
+    fun targetLearntScore(termFirst: Boolean): Double? =
+        if (termFirst) termTargetLearntScore else defTargetLearntScore
 
-    fun setAvgLearntScore(termFirst: Boolean, value: Double) {
+    fun setTargetLearntScore(termFirst: Boolean, value: Double?) {
         if (termFirst) {
-            termAvgLearntScore = value
+            termTargetLearntScore = value
         } else {
-            defAvgLearntScore = value
+            defTargetLearntScore = value
         }
     }
 

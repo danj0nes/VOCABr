@@ -86,7 +86,7 @@ class LearnActivity : AppCompatActivity() {
     private var dueJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // android studio defaults
+        // Android Studio defaults
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContentView(R.layout.activity_learn)
@@ -95,7 +95,7 @@ class LearnActivity : AppCompatActivity() {
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
             insets
         }
-        // end of android studio defaults
+        // end of Android Studio defaults
 
         initViews()
 

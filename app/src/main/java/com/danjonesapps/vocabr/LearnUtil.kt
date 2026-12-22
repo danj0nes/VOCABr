@@ -40,6 +40,7 @@ fun saveResult(
                 predictedLearntScoreOnly = false
             )
         } else {
+            row.setTargetLearntScore(showTermFirst, row.learntScore(showTermFirst))
             row.setLearntScore(showTermFirst, 0.0)
             row.setPredictedLearntScore(showTermFirst, 0.0)
             row.setRememberingProbability(showTermFirst, 0.0)
@@ -47,10 +48,6 @@ fun saveResult(
         }
 
         row.setDateLastTested(showTermFirst, dateTested)
-        row.setAvgLearntScore(
-            showTermFirst,
-            AppSettings.BOOST_NEW_WEIGHT * row.learntScore(showTermFirst) + (1 - AppSettings.BOOST_NEW_WEIGHT) * row.avgLearntScore(showTermFirst)
-        )
     }
     calcScores(
         filteredTerms,

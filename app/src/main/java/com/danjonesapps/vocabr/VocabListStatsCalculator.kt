@@ -8,6 +8,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 import java.time.format.DateTimeFormatter
+import kotlin.math.max
 import kotlin.math.abs as abs
 
 const val minsInDay = 1440.0
@@ -232,10 +233,25 @@ fun calcProbability(frequency: Double, gap: Double): Double {
     return calcProbability(area)
 }
 
+fun calcBoost(targetLearntScore: Double?, curLearntScore: Double, learntScoreGain: Double): Double {
+    if (targetLearntScore == null) {
+        return AppSettings.MAX_BOOST
+    }
+    val distanceFromTarget = targetLearntScore - (curLearntScore + learntScoreGain)
+
+    if (distanceFromTarget <= 0 || learntScoreGain <= 0.0 || targetLearntScore <= 0.0) {
+        return 1.0
+    }
+
+    val boostNeededToTarget = distanceFromTarget / learntScoreGain
+
+    return 1.0 + minOf(boostNeededToTarget, (AppSettings.MAX_BOOST - 1.0) * (distanceFromTarget / targetLearntScore))
+}
+
 fun calcScores(terms: MutableList<TermData>, uniqueIds: List<Int>?= null, showTermFirst: Boolean=false, predictedLearntScoreOnly: Boolean=true) {
-    fun calcLearntScores(learntScore: Double, avgLearntScore: Double, probability: Double, gap: Double): Pair<Double, Double> {
-        val boost = maxOf(avgLearntScore - learntScore, 0.0)
-        val score = learntScore + gap * (probability + boost)
+    fun calcLearntScores(learntScore: Double, targetLearntScore: Double?, probability: Double, gap: Double): Pair<Double, Double> {
+        val boost = calcBoost(targetLearntScore, learntScore, gap * probability)
+        val score = learntScore + gap * probability * boost
         return Pair(score, score * probability)
     }
 
@@ -267,7 +283,7 @@ fun calcScores(terms: MutableList<TermData>, uniqueIds: List<Int>?= null, showTe
 
         val (learntScore, predictedLearntScore) = calcLearntScores(
             termData.learntScore(showTermFirst),
-            termData.avgLearntScore(showTermFirst),
+            termData.targetLearntScore(showTermFirst),
             probability = probability,
             gap = gap
         )
