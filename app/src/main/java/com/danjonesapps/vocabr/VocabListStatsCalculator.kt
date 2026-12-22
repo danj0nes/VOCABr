@@ -22,7 +22,6 @@ val decayConstantB = (decayCoordX * decayCoordY) / (multiFactor - decayCoordY)
 
 val dueArea = calcArea(decayCoordX, AppSettings.decayDefiningCoord.second / AppSettings.MASTERY_AGE)
 val probabilityConstant = (1.0 - AppSettings.TARGET_GAP_PROBABILITY) / (dueArea * AppSettings.TARGET_GAP_PROBABILITY)
-val gapPenaltyConstant = (1.0 - AppSettings.TARGET_GAP_PROBABILITY) / (dueArea * AppSettings.TARGET_GAP_PROBABILITY)
 
 fun calculateListStats(
     terms: List<TermData>,
@@ -236,23 +235,24 @@ fun calcProbability(frequency: Double, gap: Double): Double {
 
 fun calcGapPenalty(frequency: Double, gap: Double): Double {
     if (gap == 0.0) return 1.0
-    val area = frequency * gap
+    val area = frequency * (gap - (AppSettings.DUE_GRACE_PERIOD * AppSettings.MASTERY_AGE))
 
     // If term is not overdue then there is no penalty (1.0)
     if (area <= dueArea) return 1.0
 
-    return 1.0 / (1.0 + gapPenaltyConstant * (area - dueArea))
+    return 1.0 / (1.0 + probabilityConstant * (area - dueArea))
 }
 
 fun calcBoost(targetLearntScore: Double?, curLearntScore: Double, learntScoreGain: Double): Double {
     if (targetLearntScore == null) {
         return AppSettings.MAX_BOOST
     }
-    val distanceFromTarget = targetLearntScore - (curLearntScore + learntScoreGain)
 
-    if (distanceFromTarget <= 0 || learntScoreGain <= 0.0 || targetLearntScore <= 0.0) {
-        return 1.0
-    }
+    val newLearntScore = curLearntScore + learntScoreGain
+    if (newLearntScore >= 1.0) return 1.0
+
+    val distanceFromTarget = targetLearntScore - newLearntScore
+    if (distanceFromTarget <= 0 || learntScoreGain <= 0.0 || targetLearntScore <= 0.0) return 1.0
 
     val boostNeededToTarget = distanceFromTarget / learntScoreGain
 
